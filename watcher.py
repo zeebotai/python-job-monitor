@@ -35,7 +35,8 @@ def main():
     with open(COMPANIES_FILE, "r") as f:
         companies = json.load(f)
 
-    new_matches = []
+    new_matches: list[str] = []
+    new_match_ids: list[str] = []
 
     for company in companies:
         name = company["name"]
@@ -60,19 +61,29 @@ def main():
                 job_id = f"{name}::{job['title']}::{job['url']}"
 
                 if job_id not in seen:
-                    seen.add(job_id)
-                    new_matches.append(
-                        f"{name} — {job['title']}\n{job['url']}"
-                    )
+                    new_match_ids.append(job_id)
+                    new_matches.append(f"{name} — {job['title']}\n{job['url']}")
 
     if new_matches:
         print(f"📬 Sending email with {len(new_matches)} new jobs")
 
         body = "\n\n".join(new_matches)
-        send_email(
-            subject="🧠 New Backend / Python Jobs Found",
-            body=body,
-        )
+        try:
+            send_email(
+                subject="🧠 New Backend / Python Jobs Found",
+                body=body,
+            )
+        except Exception as e:
+            # Important: don't mark jobs as "seen" if we failed to notify.
+            # This avoids silently dropping matches due to flaky SMTP.
+            print(f"⚠️ Failed to send email (will retry next run): {e}")
+            save_seen(seen)
+            print("✅ Job watcher finished (email failed; no state lost)")
+            return
+
+        # Only now do we persist the newly seen jobs.
+        for job_id in new_match_ids:
+            seen.add(job_id)
     else:
         print("ℹ️ No new matching jobs found")
 
